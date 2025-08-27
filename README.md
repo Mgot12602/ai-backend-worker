@@ -1,43 +1,103 @@
-# AI Worker Service
+# AI Backend Worker
 
-This is the independent worker service for processing AI jobs. It runs separately from the main FastAPI backend and communicates via Redis queues.
+This is the Celery worker component for the AI Backend system. It handles background processing of AI jobs including text generation, image generation, and other AI-related tasks.
+
+## Features
+
+- **Celery Integration**: Uses Celery for distributed task processing
+- **MongoDB Support**: Stores and updates job status in MongoDB
+- **Redis Backend**: Uses Redis as message broker and result backend
+- **Docker Support**: Containerized for easy deployment
+- **Async Processing**: Handles async operations efficiently
+- **Event Notifications**: Publishes job status updates via Redis
+- **Separated Architecture**: Independent from API for better scalability
+
+## Project Structure
+
+```
+worker/
+├── src/
+│   ├── config/
+│   │   └── settings.py              # Configuration management
+│   ├── domain/
+│   │   ├── entities/
+│   │   │   ├── job.py              # Job domain models
+│   │   │   └── user.py             # User domain models
+│   │   └── services/
+│   │       └── ai_service.py       # AI service interfaces
+│   └── infrastructure/
+│       ├── database/
+│       │   └── mongodb.py          # MongoDB connection
+│       ├── events/
+│       │   └── simple_job_notifier.py  # Redis notifications
+│       └── queue/
+│           ├── celery_queue_service.py # Celery configuration
+│           └── worker_tasks.py     # Task implementations
+├── worker.py                       # Main worker entry point
+├── Dockerfile                      # Docker configuration
+├── requirements.txt                # Python dependencies
+├── .env.example                    # Environment template
+└── README.md                       # This file
+```
 
 ## Architecture
 
-- **Celery Worker**: Processes AI jobs asynchronously
-- **Redis**: Message broker and result backend
-- **MongoDB**: Job persistence and status updates
-- **Redis Pub/Sub**: Real-time notifications to backend
+The worker is designed to be horizontally scalable and processes AI jobs:
 
-## Setup
+- **Text Generation**: Processes text prompts and generates responses
+- **Image Generation**: Handles image creation requests
+- **Audio Generation**: Future support for audio processing
 
-### Environment Variables
+### Task Flow
+1. API enqueues job with task name `src.infrastructure.queue.tasks.process_job`
+2. Worker receives task from Redis queue `ai_jobs`
+3. Worker updates job status to `PROCESSING` in MongoDB
+4. Worker executes AI processing logic
+5. Worker updates job status to `COMPLETED`/`FAILED` in MongoDB
+6. Worker publishes status notifications via Redis
 
-Copy `.env.example` to `.env` and configure:
+## Configuration
+
+Environment variables (`.env` file):
 
 ```bash
-cp .env.example .env
+# Database
+MONGODB_URL=mongodb://ai_backend_user:ai_backend_password@mongodb:27017/ai_backend?authSource=ai_backend
+DATABASE_NAME=ai_backend
+
+# Redis
+REDIS_URL=redis://redis:6379/0
+
+# Celery
+CELERY_QUEUE_NAME=ai_jobs
+CELERY_SOFT_TIME_LIMIT=90
+CELERY_TIME_LIMIT=120
+
+# Logging
+DEBUG=true
 ```
 
-Key variables:
-- `MONGODB_URL`: MongoDB connection string
-- `REDIS_URL`: Redis connection string
-- `CELERY_QUEUE_NAME`: Queue name (default: ai_jobs)
-- `DEBUG`: Enable debug logging
+## Development
 
-### Local Development
+### Local Setup
 
-1. Install dependencies:
+1. Copy environment file:
+```bash
+cp .env.example .env
+# Edit .env with your local settings
+```
+
+2. Install dependencies:
 ```bash
 pip install -r requirements.txt
 ```
 
-2. Start the worker:
+3. Run the worker:
 ```bash
 python worker.py
 ```
 
-### Docker
+### Docker Setup
 
 Build and run with Docker:
 ```bash
@@ -45,22 +105,49 @@ docker build -t ai-worker .
 docker run --env-file .env ai-worker
 ```
 
-### Docker Compose
+### Integration with API
 
-The worker is included in the main docker-compose.yml:
-```bash
-cd ../ai-backend
-docker-compose up celery-worker
-```
+The worker integrates with the main API via:
+- **Redis Queue**: Receives jobs from API via `ai_jobs` queue
+- **MongoDB**: Shares job database with API for status updates
+- **Redis Notifications**: Publishes status updates for WebSocket clients
 
 ## Job Processing
 
-The worker processes jobs from the `ai_jobs` queue and:
+The worker processes jobs through these stages:
 
-1. Updates job status to "processing"
-2. Performs AI generation (currently mocked)
-3. Updates job status to "completed" or "failed"
-4. Sends real-time notifications via Redis pub/sub
+1. **Receive**: Gets job message from Redis queue
+2. **Validate**: Converts job ID to MongoDB ObjectId format
+3. **Process**: Updates status to "processing" and executes AI logic
+4. **Complete**: Updates status to "completed"/"failed" with results
+5. **Notify**: Publishes status update via Redis notifications
+
+## Monitoring
+
+Monitor worker status:
+
+```bash
+# Check active tasks
+celery -A src.infrastructure.queue.celery_queue_service:celery_app inspect active
+
+# Check worker stats
+celery -A src.infrastructure.queue.celery_queue_service:celery_app inspect stats
+
+# View registered tasks
+celery -A src.infrastructure.queue.celery_queue_service:celery_app inspect registered
+```
+
+## Deployment
+
+The worker is designed to run alongside the API using Docker Compose. See the root `docker-compose.yml` for orchestration configuration.
+
+## Git Repository
+
+This worker is maintained as a separate Git repository from the main API to enable:
+- Independent versioning and releases
+- Separate deployment pipelines
+- Team-specific development workflows
+- Horizontal scaling without API couplingifications via Redis pub/sub
 
 ## Queue Configuration
 
